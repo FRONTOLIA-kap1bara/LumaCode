@@ -57,7 +57,7 @@ Windows実行版は、ローカルで次のように生成します。
 
 ```powershell
 .\build.ps1 -Package
-Compress-Archive -Path .\dist\LumaCode -DestinationPath .\LumaCode-Windows-x64.zip
+Compress-Archive -Path .\LumaCode.exe, .\dist -DestinationPath .\LumaCode-Windows-x64.zip
 ```
 
 生成した `LumaCode-Windows-x64.zip` はGitへcommitせず、GitHubの `Releases` からリリース添付ファイルとしてアップロードします。同梱JREを配布するときは、`dist\LumaCode\runtime\legal` 以下のライセンス文書を削除しないでください。

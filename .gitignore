@@ -10,4 +10,5 @@
 *.keystore
 credentials*.json
 secrets*.json
+# Windows shortcuts contain machine-specific absolute paths; use the portable root launcher instead.
 /LumaCode.lnk
