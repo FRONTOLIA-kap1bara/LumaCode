@@ -36,6 +36,14 @@ JDK 21以上をインストールし、PowerShellで次を実行します。
 .\build.ps1 -Package
 ```
 
+Smart App Control対応の配布版を生成する場合は、Microsoft Trusted Root Program参加CAが発行したRSAコード署名証明書をWindowsの「個人」証明書ストアへ登録し、その拇印を指定します。本体とネイティブファイル選択ヘルパーの両方がSHA-256で署名・タイムスタンプ・検証されます。
+
+```powershell
+.\build.ps1 -Package -SigningCertificateThumbprint "証明書の拇印"
+```
+
+自己署名証明書ではSmart App Controlの配布要件を満たせません。証明書の秘密鍵やパスワードをプロジェクト内へ保存しないでください。
+
 コンパイルだけを行う場合は `.\build.ps1` を実行してください。
 
 ## GitHubでの一般公開

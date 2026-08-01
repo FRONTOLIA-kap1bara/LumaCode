@@ -1,5 +1,7 @@
 param(
-    [switch]$Package
+    [switch]$Package,
+    [string]$SigningCertificateThumbprint,
+    [string]$TimestampServer = "http://timestamp.digicert.com"
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,6 +26,44 @@ function Reset-BuildDirectory([string]$Path) {
     }
     if (Test-Path -LiteralPath $ResolvedTarget) { Remove-Item -LiteralPath $ResolvedTarget -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $ResolvedTarget | Out-Null
+}
+
+function Resolve-CodeSigningCertificate([string]$Thumbprint) {
+    $NormalizedThumbprint = ($Thumbprint -replace '\s', '').ToUpperInvariant()
+    $Certificate = Get-ChildItem -Path Cert:\CurrentUser\My -CodeSigningCert |
+        Where-Object { $_.Thumbprint -eq $NormalizedThumbprint } |
+        Select-Object -First 1
+    if (-not $Certificate) {
+        throw "コード署名証明書が見つかりません: $NormalizedThumbprint"
+    }
+    if (-not $Certificate.HasPrivateKey) {
+        throw "コード署名証明書に秘密鍵がありません: $NormalizedThumbprint"
+    }
+    if ($Certificate.NotBefore -gt (Get-Date) -or $Certificate.NotAfter -lt (Get-Date)) {
+        throw "コード署名証明書が有効期間外です: $NormalizedThumbprint"
+    }
+    if ($Certificate.PublicKey.Oid.Value -ne "1.2.840.113549.1.1.1") {
+        throw "Smart App ControlにはRSAコード署名証明書が必要です。"
+    }
+    return $Certificate
+}
+
+function Sign-LumaCodeBinary([string]$Path, $Certificate) {
+    $Signature = Set-AuthenticodeSignature -LiteralPath $Path -Certificate $Certificate `
+        -HashAlgorithm SHA256 -TimestampServer $TimestampServer
+    if ($Signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
+        throw "署名の検証に失敗しました: $Path ($($Signature.Status): $($Signature.StatusMessage))"
+    }
+    Write-Host "Signed: $Path"
+}
+
+if ($SigningCertificateThumbprint -and -not $Package) {
+    throw "コード署名は -Package と同時に指定してください。"
+}
+
+$SigningCertificate = $null
+if ($SigningCertificateThumbprint) {
+    $SigningCertificate = Resolve-CodeSigningCertificate $SigningCertificateThumbprint
 }
 
 Reset-BuildDirectory $ClassesDir
@@ -66,6 +106,7 @@ if (-not $Csc) { throw "Windows native dialog compiler (csc.exe) was not found."
 $NativePicker = Join-Path $AppDir "NativeFilePicker.exe"
 & $Csc /nologo /target:winexe /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$NativePicker" (Join-Path $ProjectDir "native\NativeFilePicker.cs")
 if ($LASTEXITCODE -ne 0) { throw "Native Windows file picker compilation failed." }
+if ($SigningCertificate) { Sign-LumaCodeBinary $NativePicker $SigningCertificate }
 Write-Host "Built: $JarPath"
 
 if ($Package) {
@@ -81,5 +122,11 @@ if ($Package) {
     }
     & jpackage --type app-image --name LumaCode --app-version 1.0.0 --vendor "LumaCode" --description "超絶軽量・爆速起動のコードエディタ" --input $AppDir --main-jar "lumacode.jar" --main-class io.lumacode.LumaCode --icon $LogoIco --dest $DistDir --add-modules "java.base,java.desktop" --java-options "-Xms16m" --java-options "-Xmx256m" --java-options "-XX:+UseSerialGC" --java-options "-XX:TieredStopAtLevel=1" --java-options "-Dfile.encoding=UTF-8"
     if ($LASTEXITCODE -ne 0) { throw "Windows packaging failed." }
-    Write-Host "Packaged: $(Join-Path $DistDir 'LumaCode\LumaCode.exe')"
+    $Launcher = Join-Path $DistDir "LumaCode\LumaCode.exe"
+    if ($SigningCertificate) {
+        Sign-LumaCodeBinary $Launcher $SigningCertificate
+    } else {
+        Write-Warning "コード署名証明書が指定されていません。Smart App Controlによりブロックされる可能性があります。"
+    }
+    Write-Host "Packaged: $Launcher"
 }
