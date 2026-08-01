@@ -70,18 +70,18 @@ Reset-BuildDirectory $ClassesDir
 Reset-BuildDirectory $AppDir
 Reset-BuildDirectory $GeneratedAssetsDir
 
-# The original artwork is packaging quality (1254 px). The UI only needs 128 px;
+# The original artwork is packaging quality (1254 px). The UI only needs 64 px;
 # embedding a generated thumbnail avoids decoding several megabytes at startup.
 Add-Type -AssemblyName System.Drawing
 $GeneratedLogo = Join-Path $GeneratedAssetsDir "lumacode-logo.png"
 $SourceImage = [Drawing.Image]::FromFile($LogoPng)
-$UiImage = New-Object Drawing.Bitmap 128, 128, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$UiImage = New-Object Drawing.Bitmap 64, 64, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
 $Canvas = [Drawing.Graphics]::FromImage($UiImage)
 try {
     $Canvas.CompositingMode = [Drawing.Drawing2D.CompositingMode]::SourceCopy
     $Canvas.CompositingQuality = [Drawing.Drawing2D.CompositingQuality]::HighQuality
     $Canvas.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $Canvas.DrawImage($SourceImage, 0, 0, 128, 128)
+    $Canvas.DrawImage($SourceImage, 0, 0, 64, 64)
     $UiImage.Save($GeneratedLogo, [Drawing.Imaging.ImageFormat]::Png)
 } finally {
     $Canvas.Dispose()
@@ -120,7 +120,7 @@ if ($Package) {
         }
         Remove-Item -LiteralPath $ResolvedExisting -Recurse -Force
     }
-    & jpackage --type app-image --name LumaCode --app-version 1.0.0 --vendor "LumaCode" --description "超絶軽量・爆速起動のコードエディタ" --input $AppDir --main-jar "lumacode.jar" --main-class io.lumacode.LumaCode --icon $LogoIco --dest $DistDir --add-modules "java.base,java.desktop" --java-options "-Xms16m" --java-options "-Xmx256m" --java-options "-XX:+UseSerialGC" --java-options "-XX:TieredStopAtLevel=1" --java-options "-Dfile.encoding=UTF-8"
+    & jpackage --type app-image --name LumaCode --app-version 1.0.0 --vendor "LumaCode" --description "超絶軽量・爆速起動のコードエディタ" --input $AppDir --main-jar "lumacode.jar" --main-class io.lumacode.LumaCode --icon $LogoIco --dest $DistDir --add-modules "java.base,java.desktop" --java-options "-Xms16m" --java-options "-Xmx256m" --java-options "-XX:+UseSerialGC" --java-options "-XX:TieredStopAtLevel=1" --java-options "-XX:-UsePerfData" --java-options "-Dfile.encoding=UTF-8"
     if ($LASTEXITCODE -ne 0) { throw "Windows packaging failed." }
     $Launcher = Join-Path $DistDir "LumaCode\LumaCode.exe"
     if ($SigningCertificate) {

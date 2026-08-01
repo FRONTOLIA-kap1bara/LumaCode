@@ -5,7 +5,6 @@ import javax.swing.border.*;
 import javax.swing.event.*;
 import javax.swing.text.*;
 import javax.swing.tree.*;
-import javax.imageio.ImageIO;
 import javax.swing.undo.UndoManager;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicTabbedPaneUI;
@@ -53,6 +52,7 @@ public final class LumaCode {
             } else {
                 window.newDocument();
             }
+            SwingUtilities.invokeLater(window::installDropTarget);
         });
     }
 
@@ -210,7 +210,6 @@ public final class LumaCode {
             root.add(createStatusBar(), BorderLayout.SOUTH);
             setContentPane(root);
             installGlobalShortcuts();
-            installDropTarget();
             addWindowListener(new WindowAdapter() {
                 @Override public void windowClosing(WindowEvent e) { closeApplication(); }
             });
@@ -753,7 +752,7 @@ public final class LumaCode {
 
         private void showSearch(boolean replace) {
             DocumentTab doc = current();
-            if (doc != null) doc.search.openBar(replace);
+            if (doc != null) doc.search().openBar(replace);
         }
 
         private void changeZoom(int delta) { setZoom(zoomPercent + delta); }
@@ -835,7 +834,7 @@ public final class LumaCode {
         final MainWindow owner;
         final CodeEditor editor = new CodeEditor();
         final SyntaxHighlighter highlighter;
-        final SearchBar search;
+        private SearchBar search;
         final LineNumbers lineNumbers;
         Path file;
         String displayName;
@@ -854,9 +853,6 @@ public final class LumaCode {
             this.charset = charset;
             this.bom = bom;
             setBackground(BG);
-            search = new SearchBar(this);
-            add(search, BorderLayout.NORTH);
-            search.setVisible(false);
             editor.setText(content);
             editor.setCaretPosition(0);
             editor.enableUndo();
@@ -877,6 +873,16 @@ public final class LumaCode {
             editor.addCaretListener(e -> owner.updateStatus());
             loading = false;
             highlighter.rehighlight();
+        }
+
+        SearchBar search() {
+            if (search == null) {
+                search = new SearchBar(this);
+                add(search, BorderLayout.NORTH);
+                search.setVisible(false);
+                revalidate();
+            }
+            return search;
         }
 
         void setDirty(boolean value) { dirty = value; }
@@ -1092,11 +1098,12 @@ public final class LumaCode {
                 String text = doc.getText(rangeStart, length);
                 doc.setCharacterAttributes(rangeStart, length, normal, true);
                 Language lang = tab.language;
-                apply(doc, text, lang.keywordPattern, keyword, rangeStart);
-                apply(doc, text, lang.typePattern, type, rangeStart);
-                apply(doc, text, lang.numberPattern, number, rangeStart);
-                apply(doc, text, lang.annotationPattern, annotation, rangeStart);
-                applyLexical(doc, text, lang.stringPattern, lang.commentPattern, rangeStart);
+                Language.PatternSet patterns = lang.patterns();
+                apply(doc, text, patterns.keyword(), keyword, rangeStart);
+                apply(doc, text, patterns.type(), type, rangeStart);
+                apply(doc, text, CommonPatterns.NUMBER, number, rangeStart);
+                apply(doc, text, patterns.annotation(), annotation, rangeStart);
+                applyLexical(doc, text, patterns.string(), patterns.comment(), rangeStart);
             } catch (BadLocationException ignored) {
             } finally {
                 painting = false;
@@ -1300,27 +1307,39 @@ public final class LumaCode {
     }
 
     private enum Language {
-        JAVA("Java", javaLike(), types("class|interface|enum|record|String|Object|Integer|Long|Double|Boolean|List|Map|Set|Optional|void|int|long|double|float|boolean|char|byte|short|var"), strings(), comments(), annotation()),
-        JS("JavaScript", words("break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|finally|for|from|function|get|if|import|in|instanceof|let|new|of|return|set|static|super|switch|this|throw|try|typeof|var|void|while|with|yield|async|await"), types("Array|Object|String|Number|Boolean|Promise|Map|Set|Date|RegExp|Error|null|undefined|true|false"), Pattern.compile("(?:`(?:\\\\.|[^`])*`|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')", Pattern.DOTALL), comments(), null),
-        PYTHON("Python", words("and|as|assert|async|await|break|case|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|match|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield"), types("str|int|float|bool|list|dict|set|tuple|bytes|object|self"), Pattern.compile("(?:\"\"\".*?\"\"\"|'''.*?'''|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')", Pattern.DOTALL), Pattern.compile("#.*$", Pattern.MULTILINE), Pattern.compile("@\\w+")),
-        HTML("HTML/XML", Pattern.compile("</?[A-Za-z][\\w:-]*|/?>|<!DOCTYPE\\b", Pattern.CASE_INSENSITIVE), Pattern.compile("\\b[A-Za-z_:][-\\w:.]*(?=\\s*=)"), Pattern.compile("(?:\"[^\"]*\"|'[^']*')"), Pattern.compile("<!--[\\s\\S]*?-->"), null),
-        CSS("CSS", words("important|inherit|initial|unset|revert|from|to"), Pattern.compile("(?:#[A-Za-z_-][\\w-]*|\\.[A-Za-z_-][\\w-]*|--[\\w-]+|[A-Za-z-]+(?=\\s*:))"), strings(), comments(), Pattern.compile("@[\\w-]+")),
-        JSON("JSON", Pattern.compile("\\b(?:true|false|null)\\b"), null, strings(), null, null),
-        SQL("SQL", words("select|from|where|join|left|right|inner|outer|on|as|insert|into|values|update|set|delete|create|alter|drop|table|view|index|and|or|not|null|is|in|exists|between|like|group|by|order|having|limit|offset|union|all|distinct|case|when|then|else|end|primary|foreign|key|references"), types("varchar|text|integer|int|bigint|decimal|numeric|boolean|date|timestamp|json|uuid"), strings(), Pattern.compile("--.*$|/\\*[\\s\\S]*?\\*/", Pattern.MULTILINE), null),
-        MARKDOWN("Markdown", Pattern.compile("(?m)^#{1,6}(?=\\s)|\\*\\*|__|`{1,3}|^[-*+]\\s|^\\d+\\.\\s"), Pattern.compile("(?m)^>"), Pattern.compile("`[^`]+`|\\[[^]]+](?=\\()"), Pattern.compile("(?m)^\\s*<!--.*?-->$"), null),
-        YAML("YAML", Pattern.compile("\\b(?:true|false|null|yes|no|on|off)\\b", Pattern.CASE_INSENSITIVE), Pattern.compile("(?m)^[ \\t-]*[\\w.-]+(?=\\s*:)|[&*!][\\w.-]+"), strings(), Pattern.compile("#.*$", Pattern.MULTILINE), null),
-        CLIKE("C / C++ / C#", words("auto|break|case|catch|class|const|constexpr|continue|default|delete|do|else|enum|explicit|export|extern|finally|for|foreach|friend|if|inline|namespace|new|null|nullptr|operator|override|private|protected|public|readonly|return|sizeof|static|struct|switch|template|this|throw|try|typedef|typename|union|using|virtual|volatile|while|async|await"), types("bool|byte|char|decimal|double|float|int|long|object|sbyte|short|string|uint|ulong|ushort|void|wchar_t|size_t"), strings(), comments(), Pattern.compile("(?m)^\\s*#\\w+|\\[\\w+(?:\\([^]]*\\))?]")),
-        RUST("Rust", words("as|async|await|break|const|continue|crate|dyn|else|enum|extern|false|fn|for|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|true|type|unsafe|use|where|while"), types("bool|char|str|String|i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f32|f64|Option|Result|Vec|Box"), strings(), comments(), Pattern.compile("#\\!?\\[[^]]+]")),
-        GO("Go", words("break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var"), types("bool|byte|complex64|complex128|error|float32|float64|int|int8|int16|int32|int64|rune|string|uint|uint8|uint16|uint32|uint64|uintptr|true|false|nil"), strings(), comments(), null),
-        SHELL("Shell", words("case|do|done|elif|else|esac|fi|for|function|if|in|select|then|time|until|while|export|local|readonly|return"), null, strings(), Pattern.compile("#.*$", Pattern.MULTILINE), Pattern.compile("\\$\\{?[A-Za-z_][\\w]*}?")),
-        TEXT("プレーンテキスト", null, null, null, null, null);
+        JAVA("Java", () -> new PatternSet(javaLike(), types("class|interface|enum|record|String|Object|Integer|Long|Double|Boolean|List|Map|Set|Optional|void|int|long|double|float|boolean|char|byte|short|var"), strings(), comments(), annotation())),
+        JS("JavaScript", () -> new PatternSet(words("break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|finally|for|from|function|get|if|import|in|instanceof|let|new|of|return|set|static|super|switch|this|throw|try|typeof|var|void|while|with|yield|async|await"), types("Array|Object|String|Number|Boolean|Promise|Map|Set|Date|RegExp|Error|null|undefined|true|false"), Pattern.compile("(?:`(?:\\\\.|[^`])*`|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')", Pattern.DOTALL), comments(), null)),
+        PYTHON("Python", () -> new PatternSet(words("and|as|assert|async|await|break|case|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|match|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield"), types("str|int|float|bool|list|dict|set|tuple|bytes|object|self"), Pattern.compile("(?:\"\"\".*?\"\"\"|'''.*?'''|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')", Pattern.DOTALL), Pattern.compile("#.*$", Pattern.MULTILINE), Pattern.compile("@\\w+"))),
+        HTML("HTML/XML", () -> new PatternSet(Pattern.compile("</?[A-Za-z][\\w:-]*|/?>|<!DOCTYPE\\b", Pattern.CASE_INSENSITIVE), Pattern.compile("\\b[A-Za-z_:][-\\w:.]*(?=\\s*=)"), Pattern.compile("(?:\"[^\"]*\"|'[^']*')"), Pattern.compile("<!--[\\s\\S]*?-->"), null)),
+        CSS("CSS", () -> new PatternSet(words("important|inherit|initial|unset|revert|from|to"), Pattern.compile("(?:#[A-Za-z_-][\\w-]*|\\.[A-Za-z_-][\\w-]*|--[\\w-]+|[A-Za-z-]+(?=\\s*:))"), strings(), comments(), Pattern.compile("@[\\w-]+"))),
+        JSON("JSON", () -> new PatternSet(Pattern.compile("\\b(?:true|false|null)\\b"), null, strings(), null, null)),
+        SQL("SQL", () -> new PatternSet(words("select|from|where|join|left|right|inner|outer|on|as|insert|into|values|update|set|delete|create|alter|drop|table|view|index|and|or|not|null|is|in|exists|between|like|group|by|order|having|limit|offset|union|all|distinct|case|when|then|else|end|primary|foreign|key|references"), types("varchar|text|integer|int|bigint|decimal|numeric|boolean|date|timestamp|json|uuid"), strings(), Pattern.compile("--.*$|/\\*[\\s\\S]*?\\*/", Pattern.MULTILINE), null)),
+        MARKDOWN("Markdown", () -> new PatternSet(Pattern.compile("(?m)^#{1,6}(?=\\s)|\\*\\*|__|`{1,3}|^[-*+]\\s|^\\d+\\.\\s"), Pattern.compile("(?m)^>"), Pattern.compile("`[^`]+`|\\[[^]]+](?=\\()"), Pattern.compile("(?m)^\\s*<!--.*?-->$"), null)),
+        YAML("YAML", () -> new PatternSet(Pattern.compile("\\b(?:true|false|null|yes|no|on|off)\\b", Pattern.CASE_INSENSITIVE), Pattern.compile("(?m)^[ \\t-]*[\\w.-]+(?=\\s*:)|[&*!][\\w.-]+"), strings(), Pattern.compile("#.*$", Pattern.MULTILINE), null)),
+        CLIKE("C / C++ / C#", () -> new PatternSet(words("auto|break|case|catch|class|const|constexpr|continue|default|delete|do|else|enum|explicit|export|extern|finally|for|foreach|friend|if|inline|namespace|new|null|nullptr|operator|override|private|protected|public|readonly|return|sizeof|static|struct|switch|template|this|throw|try|typedef|typename|union|using|virtual|volatile|while|async|await"), types("bool|byte|char|decimal|double|float|int|long|object|sbyte|short|string|uint|ulong|ushort|void|wchar_t|size_t"), strings(), comments(), Pattern.compile("(?m)^\\s*#\\w+|\\[\\w+(?:\\([^]]*\\))?]"))),
+        RUST("Rust", () -> new PatternSet(words("as|async|await|break|const|continue|crate|dyn|else|enum|extern|false|fn|for|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|true|type|unsafe|use|where|while"), types("bool|char|str|String|i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f32|f64|Option|Result|Vec|Box"), strings(), comments(), Pattern.compile("#\\!?\\[[^]]+]"))),
+        GO("Go", () -> new PatternSet(words("break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var"), types("bool|byte|complex64|complex128|error|float32|float64|int|int8|int16|int32|int64|rune|string|uint|uint8|uint16|uint32|uint64|uintptr|true|false|nil"), strings(), comments(), null)),
+        SHELL("Shell", () -> new PatternSet(words("case|do|done|elif|else|esac|fi|for|function|if|in|select|then|time|until|while|export|local|readonly|return"), null, strings(), Pattern.compile("#.*$", Pattern.MULTILINE), Pattern.compile("\\$\\{?[A-Za-z_][\\w]*}?"))),
+        TEXT("プレーンテキスト", () -> new PatternSet(null, null, null, null, null));
 
         final String label;
-        final Pattern keywordPattern, typePattern, stringPattern, commentPattern, annotationPattern;
-        final Pattern numberPattern = Pattern.compile("(?<![\\w])(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?[fFdDlL]?)(?![\\w])");
-        Language(String label, Pattern keyword, Pattern type, Pattern string, Pattern comment, Pattern annotation) {
-            this.label = label; this.keywordPattern = keyword; this.typePattern = type; this.stringPattern = string; this.commentPattern = comment; this.annotationPattern = annotation;
+        private final java.util.function.Supplier<PatternSet> patternFactory;
+        private volatile PatternSet patterns;
+        Language(String label, java.util.function.Supplier<PatternSet> patternFactory) {
+            this.label = label;
+            this.patternFactory = patternFactory;
         }
+        PatternSet patterns() {
+            PatternSet result = patterns;
+            if (result == null) {
+                synchronized (this) {
+                    result = patterns;
+                    if (result == null) patterns = result = patternFactory.get();
+                }
+            }
+            return result;
+        }
+        private record PatternSet(Pattern keyword, Pattern type, Pattern string, Pattern comment, Pattern annotation) {}
         static Language fromName(String name) {
             String n = name.toLowerCase(Locale.ROOT);
             if (n.endsWith(".java") || n.endsWith(".kt") || n.endsWith(".kts")) return JAVA;
@@ -1346,14 +1365,15 @@ public final class LumaCode {
         private static Pattern annotation() { return Pattern.compile("@\\w+(?:\\.\\w+)*"); }
     }
 
+    private static final class CommonPatterns {
+        static final Pattern NUMBER = Pattern.compile("(?<![\\w])(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?[fFdDlL]?)(?![\\w])");
+    }
+
     private static synchronized Image createAppIcon() {
         if (cachedAppIcon != null) return cachedAppIcon;
-        try (InputStream stream = LumaCode.class.getResourceAsStream("/lumacode-logo.png")) {
-            if (stream == null) throw new IOException("Logo resource was not found.");
-            cachedAppIcon = ImageIO.read(stream);
-            return cachedAppIcon;
-        } catch (IOException ex) {
-            throw new UncheckedIOException("Unable to load the LumaCode logo.", ex);
-        }
+        java.net.URL resource = LumaCode.class.getResource("/lumacode-logo.png");
+        if (resource == null) throw new IllegalStateException("Logo resource was not found.");
+        cachedAppIcon = new ImageIcon(resource).getImage();
+        return cachedAppIcon;
     }
 }

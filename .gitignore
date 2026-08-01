@@ -1,26 +1,4 @@
-# Build and packaged application output
-/build/
-/dist/
-/release/
-
-# Marketing artwork with ownership/redistribution rights still to be confirmed
-/assets/lumacode-horizontal-ad.png
-
-# Java and .NET compiler output
-*.class
-*.jar
-*.exe
-*.dll
-*.pdb
-*.msi
-
-# Packaged archives (publish these as GitHub Release assets instead)
-*.zip
-*.7z
-*.tar
-*.tar.gz
-
-# Environment files and credentials
+# Private environment files and credentials
 .env
 .env.*
 !.env.example
@@ -32,27 +10,3 @@
 *.keystore
 credentials*.json
 secrets*.json
-
-# Local IDE and editor state
-/.idea/
-/.vscode/
-*.suo
-*.user
-*.userosscache
-*.sln.docstates
-
-# Logs, crash dumps, and temporary files
-*.log
-*.dmp
-hs_err_pid*
-replay_pid*
-*.tmp
-*.temp
-*.bak
-*.swp
-*~
-
-# Operating-system metadata
-Thumbs.db
-Desktop.ini
-.DS_Store

@@ -45,7 +45,7 @@ public final class EditorBehaviorSmokeTest {
                 editor.select(0, editor.getDocument().getLength());
                 editor.replaceSelection("alpha beta alpha gamma alpha");
                 editor.setCaretPosition(0);
-                Object search = get(tabType, tab, "search");
+                Object search = invoke(tabType, tab, "search");
                 Class<?> searchType = search.getClass();
                 JTextField find = (JTextField)get(searchType, search, "find");
                 find.setText("alpha");
@@ -84,10 +84,10 @@ public final class EditorBehaviorSmokeTest {
         return field.get(instance);
     }
 
-    private static void invoke(Class<?> type, Object instance, String name) throws Exception {
+    private static Object invoke(Class<?> type, Object instance, String name) throws Exception {
         Method method = type.getDeclaredMethod(name);
         method.setAccessible(true);
-        method.invoke(instance);
+        return method.invoke(instance);
     }
 
     private static void require(boolean condition, String message) {
