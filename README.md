@@ -1,0 +1,59 @@
+# LumaCode
+
+AIが生成したコードを素早く確認・修正することに特化した、外部依存ゼロの軽量Windowsコードエディタです。Java Swingのみで動作し、ElectronやWebViewを使用しません。
+
+**超絶軽量・爆速起動**
+
+## 主な機能
+
+- 複数ファイルのタブ編集、行番号、現在行表示
+- Java / Kotlin / JavaScript / TypeScript / Python / HTML / XML / CSS / JSON / SQL / Markdown / YAML / C / C++ / C# / Rust / Go / Shell の構文色分け
+- フォルダーツリー、ファイルのドラッグ＆ドロップ
+- Windows標準のエクスプローラー形式によるファイル／保存先／フォルダー選択
+- 初回起動時にWindowsの「プログラムから開く」候補へLumaCode名・アイコン・対応形式をユーザー単位で自動登録
+- 検索、正規表現検索、大文字小文字の区別、置換、一括置換
+- `Ctrl+Z` / `Ctrl+Y`によるUndo／Redo（構文色分けは履歴から自動除外）
+- UTF-8 / Shift_JIS / EUC-JP / ISO-2022-JP / UTF-16の自動判定と元の文字コードを維持した保存
+- コメント切り替え、行移動、主要キーボードショートカット
+- 大きなファイルでは編集箇所周辺だけを再解析し、入力応答を維持
+
+## 起動
+
+配布版は `dist\LumaCode\LumaCode.exe` を実行します。Javaの事前インストールは不要です。
+
+## ダウンロード
+
+- ソースコード: GitHubの `Code` → `Download ZIP`
+- Windows実行版: GitHubの `Releases` にある `LumaCode-Windows-x64.zip`
+
+実行版の生成物はリポジトリへ直接commitせず、GitHub Releaseの添付ファイルとして配布します。
+
+## ビルド
+
+JDK 21以上をインストールし、PowerShellで次を実行します。
+
+```powershell
+.\build.ps1 -Package
+```
+
+コンパイルだけを行う場合は `.\build.ps1` を実行してください。
+
+## GitHubでの一般公開
+
+公開するファイル、公開してはいけないファイル、初回push前の確認方法は [PUBLIC_RELEASE_CHECKLIST.md](PUBLIC_RELEASE_CHECKLIST.md) を参照してください。`build/`、`dist/`、環境変数ファイル、秘密鍵、認証情報、個人用IDE設定などは `.gitignore` で除外しています。
+
+現在はプロジェクトのライセンスを指定していません。第三者による利用・改変・再配布を許可する場合は、公開前に方針に合う `LICENSE` を追加してください。
+
+## ショートカット
+
+| 操作 | キー |
+|---|---|
+| 新規 | `Ctrl+N` |
+| ファイルを開く | `Ctrl+O` |
+| フォルダーを開く | `Ctrl+Shift+O` |
+| 保存 / 名前を付けて保存 | `Ctrl+S` / `Ctrl+Shift+S` |
+| 検索 / 置換 | `Ctrl+F` / `Ctrl+H` |
+| 指定行へ移動 | `Ctrl+G` |
+| 拡大 / 縮小 / 100%へ戻す | `Ctrl++` / `Ctrl+-` / `Ctrl+0` |
+| 行コメント切り替え | `Ctrl+/` |
+| タブを閉じる | `Ctrl+W` |
