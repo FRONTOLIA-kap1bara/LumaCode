@@ -57,6 +57,24 @@ function Sign-LumaCodeBinary([string]$Path, $Certificate) {
     Write-Host "Signed: $Path"
 }
 
+function New-LumaCodeShortcut([string]$LauncherPath) {
+    $ShortcutPath = Join-Path $ProjectDir "LumaCode.lnk"
+    $Shell = New-Object -ComObject WScript.Shell
+    $Shortcut = $null
+    try {
+        $Shortcut = $Shell.CreateShortcut($ShortcutPath)
+        $Shortcut.TargetPath = $LauncherPath
+        $Shortcut.WorkingDirectory = Split-Path -Parent $LauncherPath
+        $Shortcut.IconLocation = "$LauncherPath,0"
+        $Shortcut.Description = "LumaCodeを起動"
+        $Shortcut.Save()
+    } finally {
+        if ($Shortcut) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Shortcut) }
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Shell)
+    }
+    Write-Host "Shortcut: $ShortcutPath"
+}
+
 if ($SigningCertificateThumbprint -and -not $Package) {
     throw "コード署名は -Package と同時に指定してください。"
 }
@@ -128,5 +146,6 @@ if ($Package) {
     } else {
         Write-Warning "コード署名証明書が指定されていません。Smart App Controlによりブロックされる可能性があります。"
     }
+    New-LumaCodeShortcut $Launcher
     Write-Host "Packaged: $Launcher"
 }
