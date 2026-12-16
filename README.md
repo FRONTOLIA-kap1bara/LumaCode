@@ -6,6 +6,12 @@ AIが生成したコードを素早く確認・修正することに特化した
 
 > **起動までにかかる時間は約0.57秒！**
 
+## 操作画面
+
+- 上部の操作バーはファイル操作と検索・置換に分かれています。新規（`Ctrl+N`）は空のタブを即座に開き、保存したときにファイル名を選びます。
+- 下部に文字コード・言語・カーソル位置・表示倍率が並びます。倍率をクリックすると100%に戻ります。
+- [Liquid Glass Design](https://github.com/Ghoscro/liquid-glass-design-skill)、[Astryxのデザイン原則](https://github.com/meta/astryx/wiki/Design-Conventions)、[Hallmark](https://github.com/oxfordpierpont/Anti-slop-ui-skill)を参考に、操作部分だけをSwingで描画しています。エディターにはぼかし・アニメーションを使わず、外部UIライブラリも不要です。
+
 ## 主な機能
 
 - 複数ファイルのタブ編集、行番号、現在行表示

@@ -33,7 +33,7 @@ public final class EditorBehaviorSmokeTest {
                 Color stringColor = StyleConstants.getForeground(styled.getCharacterElement(source.indexOf("https") + 2).getAttributes());
                 Color commentColor = StyleConstants.getForeground(styled.getCharacterElement(source.indexOf("comment") + 2).getAttributes());
                 require(stringColor.equals(new Color(0xC3E88D)), "// inside a string was not kept as a string");
-                require(commentColor.equals(new Color(0x596B7E)), "A real line comment was not colored as a comment");
+                require(commentColor.equals(new Color(0x8B9CAF)), "A real line comment was not colored as a comment");
 
                 editor.setCaretPosition(editor.getDocument().getLength());
                 editor.getDocument().insertString(editor.getCaretPosition(), "x", null);
@@ -65,6 +65,16 @@ public final class EditorBehaviorSmokeTest {
                 editor.select(0, 5);
                 invoke(searchType, search, "replaceOne");
                 require(count.getText().contains("正しくありません"), "Invalid regex replacement was not handled");
+
+                regex.setSelected(false);
+                find.setText("alpha");
+                editor.setText("日本語\r\nalpha\r\nalpha");
+                editor.setCaretPosition(0);
+                invoke(searchType, search, "next");
+                require("alpha".equals(editor.getSelectedText()), "CRLF shifted the search selection");
+                replacement.setText("置換");
+                invoke(searchType, search, "replaceAll");
+                require("日本語\r\n置換\r\n置換".equals(editor.getText()), "Replace all changed CRLF line endings");
 
                 Object highlighter = get(tabType, tab, "highlighter");
                 invoke(highlighter.getClass(), highlighter, "stop");
