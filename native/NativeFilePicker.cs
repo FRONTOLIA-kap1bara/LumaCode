@@ -11,7 +11,12 @@ internal static class NativeFilePicker
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length >= 2 && args[0] == "register") return RegisterApplication(args[1]);
+        if (args.Length >= 2 && args[0] == "register")
+        {
+            int pid;
+            if (args.Length == 3 && int.TryParse(args[2], out pid)) StyleCaption(pid, args[1]);
+            return RegisterApplication(args[1]);
+        }
         if (args.Length < 3) return 2;
         string mode = args[0];
         string output = args[1];
@@ -58,6 +63,29 @@ internal static class NativeFilePicker
 
         File.WriteAllLines(output, selected, new UTF8Encoding(false));
         return 0;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    // Keep Windows in charge of hit testing, caption buttons and snap layouts.
+    private static void StyleCaption(int pid, string executable)
+    {
+        try
+        {
+            if (SystemInformation.HighContrast) return;
+            using (var editor = System.Diagnostics.Process.GetProcessById(pid))
+            {
+                if (!string.Equals(editor.MainModule.FileName, executable, StringComparison.OrdinalIgnoreCase)) return;
+                IntPtr window = editor.MainWindowHandle;
+                if (window == IntPtr.Zero) return;
+                const int DWMWA_CAPTION_COLOR = 35, DWMWA_TEXT_COLOR = 36;
+                int background = 0x271D17, foreground = 0xF5ECE6; // COLORREF is BGR.
+                if (DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, ref background, sizeof(int)) == 0)
+                    DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, ref foreground, sizeof(int));
+            }
+        }
+        catch (Exception) { /* Optional on older Windows or if the editor has already closed. */ }
     }
 
     private static int RegisterApplication(string executablePath)

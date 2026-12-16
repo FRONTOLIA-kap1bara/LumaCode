@@ -120,7 +120,8 @@ if ($Package) {
         }
         Remove-Item -LiteralPath $ResolvedExisting -Recurse -Force
     }
-    & jpackage --type app-image --name LumaCode --app-version 1.0.0 --vendor "LumaCode" --description "超絶軽量・爆速起動のコードエディタ" --input $AppDir --main-jar "lumacode.jar" --main-class io.lumacode.LumaCode --icon $LogoIco --dest $DistDir --add-modules "java.base,java.desktop" --java-options "-Xms16m" --java-options "-Xmx256m" --java-options "-XX:+UseSerialGC" --java-options "-XX:TieredStopAtLevel=1" --java-options "-XX:-UsePerfData" --java-options "-Dfile.encoding=UTF-8"
+    # Prepare the shared class archive at build time, never during startup.
+    & jpackage --jlink-options "--strip-debug --no-man-pages --no-header-files --generate-cds-archive" --type app-image --name LumaCode --app-version 1.0.0 --vendor "LumaCode" --description "超絶軽量・爆速起動のコードエディタ" --input $AppDir --main-jar "lumacode.jar" --main-class io.lumacode.LumaCode --icon $LogoIco --dest $DistDir --add-modules "java.base,java.desktop,jdk.charsets" --java-options "-Xms16m" --java-options "-Xmx256m" --java-options "-XX:+UseSerialGC" --java-options "-XX:TieredStopAtLevel=1" --java-options "-XX:-UsePerfData" --java-options "-Dfile.encoding=UTF-8"
     if ($LASTEXITCODE -ne 0) { throw "Windows packaging failed." }
     $Launcher = Join-Path $DistDir "LumaCode\LumaCode.exe"
     if ($SigningCertificate) {

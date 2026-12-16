@@ -1,17 +1,21 @@
 package io.lumacode;
 
 import javax.swing.*;
+import static io.lumacode.GlassSurface.Material.*;
 import javax.swing.border.*;
 import javax.swing.event.*;
 import javax.swing.text.*;
 import javax.swing.tree.*;
 import javax.swing.undo.UndoManager;
 import javax.swing.plaf.basic.BasicScrollBarUI;
+import javax.swing.plaf.basic.BasicSplitPaneDivider;
+import javax.swing.plaf.basic.BasicSplitPaneUI;
 import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import java.awt.*;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.dnd.*;
 import java.awt.event.*;
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.io.*;
 import java.nio.charset.*;
@@ -26,37 +30,65 @@ import java.util.regex.*;
  */
 @SuppressWarnings("serial")
 public final class LumaCode {
-    private static final Color BG = new Color(0x0A0F18);
-    private static final Color PANEL = new Color(0x101722);
-    private static final Color PANEL_2 = new Color(0x151E2B);
-    private static final Color BORDER = new Color(0x263244);
-    private static final Color TEXT = new Color(0xDCE7F5);
-    private static final Color MUTED = new Color(0x8190A5);
-    private static final Color ACCENT = new Color(0x65E6C4);
+    private static final Color BG = new Color(0x10141C);
+    private static final Color PANEL = new Color(0x171D27);
+    private static final Color PANEL_2 = new Color(0x202936);
+    private static final Color BORDER = new Color(0x303B49);
+    private static final Color TEXT = new Color(0xE6ECF5);
+    private static final Color MUTED = new Color(0xABB9CB);
+    private static final Color ACCENT = new Color(0x62DFC6);
     private static final Color ACCENT_BLUE = new Color(0x72A7FF);
-    // Logical fonts retain the native Windows appearance while reliably falling back to Japanese glyphs.
-    private static final Font UI_FONT = new Font(Font.DIALOG, Font.PLAIN, 13);
-    private static final Font CODE_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 14);
+    private static final Font UI_FONT = japaneseFont(15, "Yu Gothic UI", "BIZ UDPGothic", "Meiryo UI", Font.DIALOG);
+    private static final Font COMMAND_FONT = japaneseFont(15, "Yu Gothic UI Semibold", UI_FONT.getName());
+    private static final Font LABEL_FONT = UI_FONT.deriveFont(14f);
+    private static final Font SMALL_FONT = UI_FONT.deriveFont(13f);
+    private static final Font CODE_FONT = codeFont();
+    private static final Font JAPANESE_CODE_FONT = japaneseFont(16, "BIZ UDGothic", "MS Gothic", Font.MONOSPACED);
+    private static final Color RIM = new Color(0x415265);
+    private static final Color HOVER = new Color(255, 255, 255, 34);
+    private static final Color PRESSED = new Color(4, 14, 29, 120);
     private static Image cachedAppIcon;
+
+    // Unknown physical names resolve to Dialog. Check the actual family and Japanese coverage.
+    private static Font japaneseFont(int size, String... names) {
+        for (String name : names) {
+            Font font = new Font(name, Font.PLAIN, size);
+            if (font.getFamily(Locale.ENGLISH).equalsIgnoreCase(name) && font.canDisplayUpTo("新規 あア漢字") < 0)
+                return font;
+        }
+        return new Font(names[names.length - 1], Font.PLAIN, size);
+    }
+
+    private static Font codeFont() {
+        for (String name : new String[]{"Cascadia Mono", "Ubuntu Mono", "Consolas"}) {
+            Font font = new Font(name, Font.PLAIN, 14);
+            if (font.getFamily(Locale.ENGLISH).equalsIgnoreCase(name)) return font;
+        }
+        return new Font(Font.MONOSPACED, Font.PLAIN, 14);
+    }
 
     public static void main(String[] args) {
         Locale.setDefault(Locale.JAPAN);
-        System.setProperty("sun.java2d.d3d", "true");
+        // Avoid initializing Direct3D for the editor's lightweight 2D controls.
+        if (System.getProperty("sun.java2d.d3d") == null) System.setProperty("sun.java2d.d3d", "false");
         SwingUtilities.invokeLater(() -> {
             installTheme();
             MainWindow window = new MainWindow();
+            if (args.length == 0) window.newDocument();
             window.setVisible(true);
-            window.registerWithWindows();
             if (args.length > 0) {
                 for (String arg : args) window.openPath(Path.of(arg));
-            } else {
-                window.newDocument();
+                if (window.current() == null) window.newDocument();
             }
-            SwingUtilities.invokeLater(window::installDropTarget);
+            SwingUtilities.invokeLater(() -> {
+                window.installDropTarget();
+                window.registerWithWindows();
+            });
         });
     }
 
     private static void installTheme() {
+        UIManager.put(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         UIManager.put("Panel.background", BG);
         UIManager.put("Label.foreground", TEXT);
         UIManager.put("Label.font", UI_FONT);
@@ -64,7 +96,7 @@ public final class LumaCode {
         UIManager.put("Button.background", PANEL_2);
         UIManager.put("Button.foreground", TEXT);
         UIManager.put("Button.border", new CompoundBorder(new LineBorder(BORDER), new EmptyBorder(6, 11, 6, 11)));
-        UIManager.put("Button.focusPainted", false);
+        UIManager.put("Button.focusPainted", true);
         UIManager.put("TextField.font", UI_FONT);
         UIManager.put("TextField.background", new Color(0x0D1420));
         UIManager.put("TextField.foreground", TEXT);
@@ -77,12 +109,17 @@ public final class LumaCode {
         UIManager.put("TabbedPane.contentBorderInsets", new Insets(0, 0, 0, 0));
         UIManager.put("Tree.background", PANEL);
         UIManager.put("Tree.foreground", TEXT);
-        UIManager.put("Tree.selectionBackground", new Color(0x213249));
-        UIManager.put("Tree.selectionForeground", TEXT);
+        UIManager.put("Tree.hash", BORDER);
+        UIManager.put("Tree.line", BORDER);
+        UIManager.put("Tree.expandedIcon", Glyph.EXPANDED);
+        UIManager.put("Tree.collapsedIcon", Glyph.RIGHT);
+        UIManager.put("ToolTip.font", SMALL_FONT);
         UIManager.put("ToolTip.background", PANEL_2);
         UIManager.put("ToolTip.foreground", TEXT);
         UIManager.put("ToolTip.border", new LineBorder(BORDER));
         UIManager.put("ScrollBar.width", 10);
+        UIManager.put("OptionPane.messageFont", UI_FONT);
+        UIManager.put("OptionPane.buttonFont", UI_FONT);
         UIManager.put("OptionPane.background", PANEL);
         UIManager.put("OptionPane.messageForeground", TEXT);
         UIManager.put("OptionPane.yesButtonText", "はい");
@@ -136,53 +173,194 @@ public final class LumaCode {
         }
     }
 
+    private enum Glyph implements Icon {
+        NEW, OPEN, FOLDER, SAVE, FIND, REPLACE, FILE, CLOSE, UP, DOWN, LEFT, RIGHT, EXPANDED, PLUS, MINUS, DIRTY;
+
+        @Override public int getIconWidth() { return 16; }
+        @Override public int getIconHeight() { return 16; }
+
+        @Override public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D pen = (Graphics2D) g.create();
+            pen.translate(x, y);
+            pen.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            pen.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            pen.setColor(c.isEnabled() ? c.getForeground() : RIM);
+            switch (this) {
+                case NEW, FILE -> {
+                    line(pen, 3,1, 10,1, 14,5, 14,15, 3,15, 3,1);
+                    line(pen, 10,1, 10,5, 14,5);
+                    if (this == NEW) {
+                        pen.drawLine(6, 10, 10, 10);
+                        pen.drawLine(8, 8, 8, 12);
+                    }
+                }
+                case OPEN -> {
+                    line(pen, 6,5, 6,1, 11,1, 14,4, 14,15, 6,15, 6,12);
+                    pen.drawLine(1, 8, 10, 8);
+                    line(pen, 7,5, 10,8, 7,11);
+                }
+                case FOLDER -> line(pen, 1,3, 6,3, 8,5, 15,5, 15,13, 1,13, 1,3);
+                case SAVE -> {
+                    line(pen, 2,2, 11,2, 14,5, 14,14, 2,14, 2,2);
+                    line(pen, 5,2, 5,6, 10,6, 10,2);
+                    line(pen, 5,14, 5,10, 11,10, 11,14);
+                }
+                case FIND -> {
+                    pen.drawOval(2, 2, 9, 9);
+                    pen.drawLine(10, 10, 14, 14);
+                }
+                case REPLACE -> {
+                    line(pen, 2,5, 14,5, 11,2);
+                    line(pen, 14,11, 2,11, 5,14);
+                }
+                case CLOSE -> {
+                    pen.drawLine(4, 4, 12, 12);
+                    pen.drawLine(4, 12, 12, 4);
+                }
+                case DIRTY -> {
+                    pen.setColor(ACCENT);
+                    pen.fillOval(4, 4, 8, 8);
+                }
+                case LEFT, RIGHT, EXPANDED -> {
+                    if (c instanceof JTree) pen.setColor(MUTED);
+                    if (this == EXPANDED) pen.rotate(Math.PI / 2, 8, 8);
+                    if (this == LEFT) pen.rotate(Math.PI, 8, 8);
+                    line(pen, 6,4, 10,8, 6,12);
+                }
+                case UP, DOWN -> {
+                    if (this == DOWN) pen.rotate(Math.PI, 8, 8);
+                    pen.drawLine(8, 3, 8, 13);
+                    line(pen, 3,8, 8,3, 13,8);
+                }
+                case PLUS, MINUS -> {
+                    pen.drawLine(3, 8, 13, 8);
+                    if (this == PLUS) pen.drawLine(8, 3, 8, 13);
+                }
+            }
+            pen.dispose();
+        }
+
+        private static void line(Graphics2D pen, int... points) {
+            Path2D path = new Path2D.Float();
+            path.moveTo(points[0], points[1]);
+            for (int i = 2; i < points.length; i += 2) path.lineTo(points[i], points[i + 1]);
+            pen.draw(path);
+        }
+    }
+
+    private static class GlassButton extends JButton {
+        GlassButton(String text, String description, boolean primary) {
+            super(text);
+            setFont(UI_FONT);
+            setIconTextGap(8);
+            setForeground(primary ? ACCENT : TEXT);
+            setOpaque(false);
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+            setRolloverEnabled(true);
+            setBorder(new EmptyBorder(6, 10, 6, 10));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setToolTipText(description);
+            getAccessibleContext().setAccessibleName(description);
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            ButtonModel model = getModel();
+            if (isEnabled() && (model.isPressed() || model.isRollover() || hasFocus())) {
+                Graphics2D layer = (Graphics2D) g.create();
+                layer.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int arc = Math.min(22, getHeight() - 6);
+                if (model.isPressed() || model.isRollover()) {
+                    layer.setColor(model.isPressed() ? PRESSED : HOVER);
+                    layer.fillRoundRect(1, 1, getWidth() - 2, getHeight() - 2, arc, arc);
+                }
+                if (hasFocus()) {
+                    layer.setColor(ACCENT);
+                    layer.setStroke(new BasicStroke(2f));
+                    layer.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 5, arc, arc);
+                }
+                layer.dispose();
+            }
+            super.paintComponent(g);
+        }
+    }
+
     private static final class DarkTabbedPaneUI extends BasicTabbedPaneUI {
         @Override protected void installDefaults() {
             super.installDefaults();
             tabAreaInsets = new Insets(0, 0, 0, 0);
             contentBorderInsets = new Insets(0, 0, 0, 0);
-            tabInsets = new Insets(8, 14, 8, 14);
+            tabInsets = new Insets(6, 12, 6, 8);
             selectedTabPadInsets = new Insets(0, 0, 0, 0);
         }
+        @Override protected JButton createScrollButton(int direction) {
+            boolean next = direction == SwingConstants.EAST;
+            // JTabbedPane treats non-UIResource children as document tabs.
+            class ScrollButton extends GlassButton implements javax.swing.plaf.UIResource {
+                ScrollButton() { super("", next ? "右へスクロール" : "左へスクロール", false); }
+            }
+            JButton button = new ScrollButton();
+            button.setIcon(next ? Glyph.RIGHT : Glyph.LEFT);
+            button.setDisabledIcon(button.getIcon());
+            button.setFocusable(false);
+            button.setOpaque(true);
+            button.setBackground(PANEL);
+            button.setBorder(new EmptyBorder(0, 0, 0, 0));
+            button.setPreferredSize(new Dimension(24, 46));
+            return button;
+        }
         @Override protected int calculateTabHeight(int placement, int index, int fontHeight) {
-            return Math.max(36, super.calculateTabHeight(placement, index, fontHeight));
+            return Math.max(46, super.calculateTabHeight(placement, index, fontHeight));
         }
         @Override protected void paintTabBackground(Graphics g, int placement, int index, int x, int y, int w, int h, boolean selected) {
-            g.setColor(selected ? BG : PANEL);
-            g.fillRect(x, y, w, h);
             if (selected) {
-                g.setColor(ACCENT);
-                g.fillRect(x + 8, y + h - 2, Math.max(0, w - 16), 2);
+                GlassSurface.paintSurface(g, x + 4, y + 5, w - 8, h - 10, 14, SELECTION);
+            } else if (index == getRolloverTab()) {
+                g.setColor(HOVER);
+                g.fillRoundRect(x + 4, y + 5, w - 8, h - 10, 28, 28);
             }
         }
+        @Override protected void setRolloverTab(int index) {
+            int old = getRolloverTab();
+            super.setRolloverTab(index);
+            if (old != index) tabPane.repaint(0, 0, tabPane.getWidth(), maxTabHeight);
+        }
         @Override protected void paintTabArea(Graphics g, int placement, int selectedIndex) {
-            g.setColor(PANEL);
-            g.fillRect(0, 0, tabPane.getWidth(), calculateTabAreaHeight(placement, runCount, maxTabHeight));
+            int width = tabPane.getWidth();
+            if (tabPane.getTabCount() > 0) {
+                Rectangle last = rects[tabPane.getTabCount() - 1];
+                width = Math.max(width, last.x + last.width);
+            }
+            GlassSurface.paintSurface(g, 0, 0, width, maxTabHeight, 0, STRIP);
             super.paintTabArea(g, placement, selectedIndex);
         }
         @Override protected void paintTabBorder(Graphics g, int placement, int index, int x, int y, int w, int h, boolean selected) {
-            g.setColor(BORDER);
-            g.drawLine(x + w - 1, y + 7, x + w - 1, y + h - 7);
         }
         @Override protected void paintContentBorder(Graphics g, int placement, int selectedIndex) {}
         @Override protected void paintFocusIndicator(Graphics g, int placement, Rectangle[] rects, int index,
-                                                       Rectangle iconRect, Rectangle textRect, boolean selected) {}
+                                                       Rectangle iconRect, Rectangle textRect, boolean selected) {
+            if (!tabPane.hasFocus() || !selected) return;
+            Rectangle r = rects[index];
+            g.setColor(ACCENT);
+            g.drawRoundRect(r.x + 4, r.y + 5, r.width - 9, r.height - 11, 26, 26);
+        }
     }
 
     private static final class MainWindow extends JFrame {
+        private static final int EXPLORER_WIDTH = 272;
         private static final int MIN_ZOOM = 50;
         private static final int MAX_ZOOM = 200;
         private static final int ZOOM_STEP = 10;
         private final JTabbedPane tabs = new JTabbedPane();
-        private final JPanel explorerHost = new JPanel(new BorderLayout());
+        private final JPanel explorerHost = new GlassSurface(new BorderLayout(), SIDEBAR, 4, 16);
         private final JLabel statusLeft = new JLabel(" 準備完了");
         private final JLabel statusRight = new JLabel("UTF-8   1行、1列  ");
-        private final JLabel zoomLabel = new JLabel("100%");
+        private final JButton zoomReset = new GlassButton("100%", "表示倍率を100%に戻す (Ctrl+0)", false);
         private int zoomPercent = 100;
         private Path projectRoot;
 
         MainWindow() {
-            super("LumaCode — 超絶軽量・爆速起動");
+            super("LumaCode");
             setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
             setMinimumSize(new Dimension(860, 560));
             setSize(1280, 800);
@@ -193,19 +371,47 @@ public final class LumaCode {
             root.setBackground(BG);
             root.add(createTopBar(), BorderLayout.NORTH);
 
-            explorerHost.setBackground(PANEL);
-            explorerHost.setPreferredSize(new Dimension(235, 100));
-            explorerHost.setBorder(new MatteBorder(0, 0, 0, 1, BORDER));
+            explorerHost.setBorder(new EmptyBorder(5, 5, 12, 5));
+            explorerHost.setPreferredSize(new Dimension(EXPLORER_WIDTH, 100));
+            explorerHost.setMinimumSize(new Dimension(190, 100));
             explorerHost.add(createEmptyExplorer(), BorderLayout.CENTER);
 
             tabs.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
             tabs.setFont(UI_FONT);
+            tabs.setMinimumSize(new Dimension(460, 200));
             tabs.setUI(new DarkTabbedPaneUI());
-            tabs.addChangeListener(e -> updateStatus());
+            tabs.addComponentListener(new ComponentAdapter() {
+                @Override public void componentResized(ComponentEvent e) {
+                    int index = tabs.getSelectedIndex();
+                    if (index < 0) return;
+                    JComponent header = (JComponent) tabs.getTabComponentAt(index);
+                    if (header != null) header.scrollRectToVisible(new Rectangle(0, 0, header.getWidth(), header.getHeight()));
+                }
+            });
+            tabs.addChangeListener(e -> {
+                for (int i = 0; i < tabs.getTabCount(); i++) {
+                    if (tabs.getTabComponentAt(i) instanceof TabHeader header) header.updateSelection();
+                }
+                updateStatus();
+            });
             JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, explorerHost, tabs);
-            split.setDividerSize(1);
+            split.setUI(new BasicSplitPaneUI() {
+                @Override public BasicSplitPaneDivider createDefaultDivider() {
+                    return new BasicSplitPaneDivider(this) {
+                        @Override public void paint(Graphics g) {
+                            g.setColor(PANEL);
+                            g.fillRect(0, 0, getWidth(), getHeight());
+                            g.setColor(RIM);
+                            g.fillRoundRect(1, getHeight() / 2 - 16, 3, 32, 3, 3);
+                        }
+                    };
+                }
+            });
+            split.setBackground(PANEL);
+            split.setDividerSize(5);
             split.setBorder(null);
             split.setResizeWeight(0);
+            split.setDividerLocation(EXPLORER_WIDTH);
             root.add(split, BorderLayout.CENTER);
             root.add(createStatusBar(), BorderLayout.SOUTH);
             setContentPane(root);
@@ -216,77 +422,110 @@ public final class LumaCode {
         }
 
         private Component createTopBar() {
-            JPanel top = new JPanel(new BorderLayout());
-            top.setBackground(PANEL);
-            top.setBorder(new MatteBorder(0, 0, 1, 0, BORDER));
-            JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 9));
-            brand.setOpaque(false);
-            JLabel mark = new JLabel(new ImageIcon(createAppIcon().getScaledInstance(18, 18, Image.SCALE_SMOOTH)));
-            JLabel name = new JLabel("LUMA CODE");
-            name.setFont(new Font("Segoe UI", Font.BOLD, 12));
-            name.setForeground(TEXT);
-            brand.add(mark);
-            brand.add(name);
-
-            JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 7, 6));
-            actions.setOpaque(false);
-            actions.add(toolButton("＋ 新規", "Ctrl+N", e -> createNewFile()));
-            actions.add(toolButton("開く", "Ctrl+O", e -> chooseFiles()));
-            actions.add(toolButton("フォルダー", "Ctrl+Shift+O", e -> chooseFolder()));
-            actions.add(toolButton("保存", "Ctrl+S", e -> saveCurrent(false)));
-            actions.add(toolButton("⌕ 検索", "Ctrl+F", e -> showSearch(false)));
-            actions.add(toolButton("−", "縮小  Ctrl+-", e -> changeZoom(-ZOOM_STEP)));
-            zoomLabel.setForeground(MUTED);
-            zoomLabel.setFont(UI_FONT.deriveFont(Font.BOLD, 11f));
-            zoomLabel.setHorizontalAlignment(SwingConstants.CENTER);
-            zoomLabel.setPreferredSize(new Dimension(42, 30));
-            zoomLabel.setToolTipText("表示倍率（Ctrl+0で100%）");
-            actions.add(zoomLabel);
-            actions.add(toolButton("＋", "拡大  Ctrl++", e -> changeZoom(ZOOM_STEP)));
+            JPanel top = new JPanel(new BorderLayout(16, 0));
+            top.setBorder(new EmptyBorder(8, 20, 8, 16));
+            Image logo = getIconImage().getScaledInstance(28, 28, Image.SCALE_SMOOTH);
+            JLabel brand = new JLabel("LumaCode", new ImageIcon(logo) {
+                @Override public void paintIcon(Component c, Graphics g, int x, int y) {
+                    Graphics2D pen = (Graphics2D) g.create();
+                    pen.clip(new java.awt.geom.RoundRectangle2D.Float(x, y, 28, 28, 12, 12));
+                    super.paintIcon(c, pen, x, y);
+                    pen.dispose();
+                }
+            }, SwingConstants.LEFT);
+            brand.setIconTextGap(8);
+            Font brandFont = new Font("Segoe UI Variable", Font.BOLD, 19);
+            brand.setFont(brandFont.getFamily().equals(Font.DIALOG) ? new Font("Segoe UI", Font.BOLD, 18) : brandFont);
+            brand.setBorder(commandDivider(false));
+            brand.setPreferredSize(new Dimension(152, 36));
             top.add(brand, BorderLayout.WEST);
-            top.add(actions, BorderLayout.EAST);
-            return top;
+
+            JPanel files = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 2));
+            files.setOpaque(false);
+            files.add(toolButton(Glyph.NEW, "新規", "新規タブ (Ctrl+N)", e -> newDocument()));
+            files.add(toolButton(Glyph.OPEN, "開く", "ファイルを開く (Ctrl+O)", e -> chooseFiles()));
+            files.add(toolButton(Glyph.FOLDER, "フォルダー", "フォルダーを開く (Ctrl+Shift+O)", e -> chooseFolder()));
+            files.add(toolButton(Glyph.SAVE, "保存", "保存 (Ctrl+S)", e -> saveCurrent(false)));
+            top.add(files, BorderLayout.CENTER);
+            JPanel editing = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+            editing.setOpaque(false);
+            editing.setBorder(commandDivider(true));
+            editing.add(toolButton(Glyph.FIND, "検索", "検索 (Ctrl+F)", e -> showSearch(false)));
+            editing.add(toolButton(Glyph.REPLACE, "置換", "置換 (Ctrl+H)", e -> showSearch(true)));
+            top.add(editing, BorderLayout.EAST);
+            return new GlassToolbar(top);
         }
 
-        private JButton toolButton(String text, String tip, ActionListener action) {
-            JButton b = new JButton(text);
-            b.setToolTipText(tip);
-            b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            b.addActionListener(action);
-            return b;
+        private static Border commandDivider(boolean left) {
+            return new AbstractBorder() {
+                @Override public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
+                    g.setColor(new Color(255, 255, 255, 56));
+                    int edge = left ? x : x + w - 1;
+                    g.drawLine(edge, y + 6, edge, y + h - 7);
+                }
+            };
+        }
+
+        private static JButton toolButton(Glyph icon, String text, String tip, ActionListener action) {
+            JButton button = new GlassButton(text, tip, icon == Glyph.NEW);
+            button.setIcon(icon);
+            if (!text.isEmpty()) {
+                button.setFont(COMMAND_FONT);
+                button.setBorder(new EmptyBorder(6, 12, 6, 12));
+                button.setForeground(icon == Glyph.NEW ? new Color(0x89FFE4) : Color.WHITE);
+            }
+            if (text.isEmpty()) {
+                button.setBorder(new EmptyBorder(4, 4, 4, 4));
+                button.setPreferredSize(new Dimension(28, 28));
+            }
+            button.addActionListener(action);
+            return button;
+        }
+
+        private JLabel explorerTitle() {
+            JLabel title = new JLabel("エクスプローラー");
+            title.setFont(COMMAND_FONT.deriveFont(14f));
+            title.setForeground(TEXT);
+            title.setPreferredSize(new Dimension(100, 40));
+            title.setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, new Color(200, 230, 255, 35)), new EmptyBorder(0, 14, 0, 0)));
+            return title;
         }
 
         private Component createEmptyExplorer() {
-            JPanel empty = new JPanel(new GridBagLayout());
-            empty.setBackground(PANEL);
-            JLabel hint = new JLabel("フォルダーを開くとファイルを表示できます");
-            hint.setForeground(MUTED);
-            hint.setFont(UI_FONT.deriveFont(12f));
-            JButton open = new JButton("フォルダーを開く");
-            open.addActionListener(e -> chooseFolder());
-            JPanel stack = new JPanel();
-            stack.setOpaque(false);
-            stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
-            hint.setAlignmentX(Component.CENTER_ALIGNMENT);
-            open.setAlignmentX(Component.CENTER_ALIGNMENT);
-            stack.add(hint);
-            stack.add(Box.createVerticalStrut(12));
-            stack.add(open);
-            empty.add(stack);
+            JPanel empty = new JPanel(new BorderLayout());
+            empty.setOpaque(false);
+            empty.add(explorerTitle(), BorderLayout.NORTH);
+            JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 12));
+            actions.setOpaque(false);
+            JButton open = toolButton(Glyph.FOLDER, "フォルダーを開く", "フォルダーを開く (Ctrl+Shift+O)", e -> chooseFolder());
+            open.setForeground(ACCENT);
+            actions.add(open);
+            empty.add(actions, BorderLayout.CENTER);
             return empty;
         }
 
         private Component createStatusBar() {
-            JPanel bar = new JPanel(new BorderLayout());
-            bar.setPreferredSize(new Dimension(100, 25));
-            bar.setBackground(new Color(0x0D1420));
-            bar.setBorder(new MatteBorder(1, 0, 0, 0, BORDER));
-            statusLeft.setForeground(MUTED);
-            statusRight.setForeground(MUTED);
-            statusLeft.setFont(UI_FONT.deriveFont(11f));
-            statusRight.setFont(UI_FONT.deriveFont(11f));
-            bar.add(statusLeft, BorderLayout.WEST);
-            bar.add(statusRight, BorderLayout.EAST);
+            JPanel bar = new GlassSurface(new BorderLayout(12, 0), STRIP, 0, 0);
+            bar.setBorder(new EmptyBorder(4, 16, 4, 10));
+            statusLeft.setForeground(TEXT);
+            statusLeft.setFont(SMALL_FONT);
+            statusLeft.addPropertyChangeListener("text", e -> statusLeft.setToolTipText(statusLeft.getText().strip()));
+            statusRight.setForeground(TEXT);
+            statusRight.setFont(SMALL_FONT);
+            JPanel details = new JPanel(new BorderLayout(12, 0));
+            details.setOpaque(false);
+            details.add(statusRight, BorderLayout.CENTER);
+            JPanel zoom = new GlassSurface(new FlowLayout(FlowLayout.CENTER, 2, 2), SELECTION, 0, 15);
+            zoom.add(toolButton(Glyph.MINUS, "", "縮小 (Ctrl+-)", e -> changeZoom(-ZOOM_STEP)));
+            zoomReset.setFont(SMALL_FONT);
+            zoomReset.setBorder(new EmptyBorder(2, 4, 2, 4));
+            zoomReset.setPreferredSize(new Dimension(54, 28));
+            zoomReset.addActionListener(e -> resetZoom());
+            zoom.add(zoomReset);
+            zoom.add(toolButton(Glyph.PLUS, "", "拡大 (Ctrl++)", e -> changeZoom(ZOOM_STEP)));
+            details.add(zoom, BorderLayout.EAST);
+            bar.add(statusLeft, BorderLayout.CENTER);
+            bar.add(details, BorderLayout.EAST);
             return bar;
         }
 
@@ -295,29 +534,6 @@ public final class LumaCode {
             String title;
             do title = "無題-" + index++; while (findTitle(title) >= 0);
             addDocument(new DocumentTab(this, null, title, "", StandardCharsets.UTF_8, false));
-        }
-
-        private void createNewFile() {
-            List<Path> selected = runWindowsPicker("save", "無題.java");
-            Path target;
-            if (selected == null) {
-                FileDialog dialog = new FileDialog(this, "新しいファイルを作成", FileDialog.SAVE);
-                dialog.setDirectory(pickerStart().toString());
-                dialog.setFile("無題.java");
-                dialog.setLocationRelativeTo(this);
-                dialog.setVisible(true);
-                if (dialog.getFile() == null) { dialog.dispose(); return; }
-                target = Path.of(dialog.getDirectory(), dialog.getFile()).toAbsolutePath().normalize();
-                dialog.dispose();
-            } else {
-                if (selected.isEmpty()) return;
-                target = selected.get(0);
-            }
-            DocumentTab doc = new DocumentTab(this, target, target.getFileName().toString(), "", StandardCharsets.UTF_8, false);
-            addDocument(doc);
-            doc.setDirty(true);
-            refreshTab(doc);
-            statusLeft.setText(" 新規ファイル  " + target);
         }
 
         private int findTitle(String title) {
@@ -352,10 +568,16 @@ public final class LumaCode {
                 }
                 DecodedText decoded = readText(path);
                 addDocument(new DocumentTab(this, path, path.getFileName().toString(), decoded.text(), decoded.charset(), decoded.bom()));
-                statusLeft.setText(" 開きました  " + path);
+                showFileStatus("開きました", path);
             } catch (IOException ex) {
                 showError("ファイルを開けませんでした。", ex);
             }
+        }
+
+        private void showFileStatus(String action, Path path) {
+            Path name = projectRoot != null && path.startsWith(projectRoot) ? projectRoot.relativize(path) : path.getFileName();
+            statusLeft.setText(action + "    " + name);
+            statusLeft.setToolTipText(path.toString());
         }
 
         private static DecodedText readText(Path path) throws IOException {
@@ -542,7 +764,8 @@ public final class LumaCode {
             Path helper = nativePickerPath();
             if (helper == null || !Files.isRegularFile(helper)) return;
             Thread registration = new Thread(() -> {
-                try { new ProcessBuilder(helper.toString(), "register", executable.toString()).start().waitFor(); }
+                try { new ProcessBuilder(helper.toString(), "register", executable.toString(),
+                        Long.toString(ProcessHandle.current().pid())).start().waitFor(); }
                 catch (IOException ignored) {}
                 catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
             }, "lumacode-windows-registration");
@@ -561,11 +784,36 @@ public final class LumaCode {
             projectRoot = rootPath.toAbsolutePath().normalize();
             FileNode rootNode = new FileNode(projectRoot);
             DefaultTreeModel model = new DefaultTreeModel(rootNode);
-            JTree tree = new JTree(model);
+            rootNode.load();
+            JTree tree = new JTree(model) {
+                @Override protected void paintComponent(Graphics g) {
+                    int[] rows = getSelectionRows();
+                    if (rows != null) {
+                        for (int row : rows) {
+                            Rectangle bounds = getRowBounds(row);
+                            if (bounds == null || !g.hitClip(0, bounds.y, getWidth(), bounds.height)) continue;
+                            GlassSurface.paintSurface(g, 6, bounds.y + 1, getWidth() - 12, bounds.height - 2, 10, SELECTION);
+                            if (hasFocus() && row == getLeadSelectionRow()) {
+                                g.setColor(ACCENT);
+                                g.drawRoundRect(6, bounds.y + 1, getWidth() - 13, bounds.height - 3, 20, 20);
+                            }
+                        }
+                    }
+                    super.paintComponent(g);
+                }
+            };
+            tree.setOpaque(false);
+            tree.addFocusListener(new FocusAdapter() {
+                @Override public void focusGained(FocusEvent e) { tree.repaint(); }
+                @Override public void focusLost(FocusEvent e) { tree.repaint(); }
+            });
             tree.setRootVisible(true);
             tree.setShowsRootHandles(true);
-            tree.setRowHeight(25);
-            tree.setFont(UI_FONT);
+            tree.putClientProperty("JTree.lineStyle", "None");
+            tree.setForeground(TEXT);
+            tree.setRowHeight(30);
+            tree.setBorder(new EmptyBorder(8, 2, 8, 2));
+            tree.setFont(LABEL_FONT);
             tree.setCellRenderer(new ExplorerRenderer());
             tree.addTreeWillExpandListener(new TreeWillExpandListener() {
                 @Override public void treeWillExpand(TreeExpansionEvent e) { ((FileNode)e.getPath().getLastPathComponent()).load(); model.reload((TreeNode)e.getPath().getLastPathComponent()); }
@@ -582,16 +830,13 @@ public final class LumaCode {
                     }
                 }
             });
-            rootNode.load();
             JPanel view = new JPanel(new BorderLayout());
-            view.setBackground(PANEL);
-            JLabel title = new JLabel("  エクスプローラー   " + projectRoot.getFileName());
-            title.setPreferredSize(new Dimension(100, 38));
-            title.setForeground(MUTED);
-            title.setFont(new Font("Segoe UI", Font.BOLD, 11));
+            view.setOpaque(false);
+            JLabel title = explorerTitle();
             JScrollPane scroll = new JScrollPane(tree);
             scroll.setBorder(null);
-            scroll.getViewport().setBackground(PANEL);
+            scroll.setOpaque(false);
+            scroll.getViewport().setOpaque(false);
             styleScrollPane(scroll);
             view.add(title, BorderLayout.NORTH);
             view.add(scroll, BorderLayout.CENTER);
@@ -599,7 +844,7 @@ public final class LumaCode {
             explorerHost.add(view);
             explorerHost.revalidate();
             explorerHost.repaint();
-            setTitle("LumaCode — " + projectRoot.getFileName() + " — 超絶軽量・爆速起動");
+            setTitle("LumaCode — " + projectRoot.getFileName());
         }
 
         boolean saveCurrent(boolean saveAs) {
@@ -643,7 +888,7 @@ public final class LumaCode {
                 doc.setDirty(false);
                 doc.highlighter.rehighlight();
                 refreshTab(doc);
-                statusLeft.setText(" 保存しました  " + target);
+                showFileStatus("保存しました", target);
                 return true;
             } catch (IOException ex) {
                 showError("ファイルを保存できませんでした。", ex);
@@ -692,9 +937,10 @@ public final class LumaCode {
         }
 
         void documentChanged(DocumentTab doc) {
-            if (!doc.loading) doc.setDirty(true);
-            refreshTab(doc);
-            updateStatus();
+            if (!doc.loading && !doc.dirty) {
+                doc.setDirty(true);
+                refreshTab(doc);
+            }
         }
 
         void updateStatus() {
@@ -704,7 +950,7 @@ public final class LumaCode {
             Element root = doc.editor.getDocument().getDefaultRootElement();
             int line = root.getElementIndex(caret);
             int col = caret - root.getElement(line).getStartOffset();
-            statusRight.setText(encodingLabel(doc.charset, doc.bom) + "   " + doc.language.label + "   " + (line + 1) + "行、" + (col + 1) + "列  ");
+            statusRight.setText(encodingLabel(doc.charset, doc.bom) + "     " + doc.language.label + "     " + (line + 1) + " 行  " + (col + 1) + " 列");
         }
 
         private static void writeText(Path target, String text, Charset charset, boolean bom) throws IOException {
@@ -761,7 +1007,7 @@ public final class LumaCode {
             int bounded = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, percent));
             if (bounded == zoomPercent) { Toolkit.getDefaultToolkit().beep(); return; }
             zoomPercent = bounded;
-            zoomLabel.setText(zoomPercent + "%");
+            zoomReset.setText(zoomPercent + "%");
             for (int i = 0; i < tabs.getTabCount(); i++)
                 ((DocumentTab)tabs.getComponentAt(i)).applyZoom(zoomPercent);
             statusLeft.setText(" 表示倍率  " + zoomPercent + "%");
@@ -788,7 +1034,7 @@ public final class LumaCode {
 
         private void installGlobalShortcuts() {
             JRootPane root = getRootPane();
-            bind(root, "control N", "new", this::createNewFile);
+            bind(root, "control N", "new", this::newDocument);
             bind(root, "control O", "open", this::chooseFiles);
             bind(root, "control shift O", "folder", this::chooseFolder);
             bind(root, "control S", "save", () -> saveCurrent(false));
@@ -853,6 +1099,8 @@ public final class LumaCode {
             this.charset = charset;
             this.bom = bom;
             setBackground(BG);
+            // Swing maps Ctrl+H to backspace in text components. Let the window handle it.
+            editor.getInputMap().put(KeyStroke.getKeyStroke("control H"), "none");
             editor.setText(content);
             editor.setCaretPosition(0);
             editor.enableUndo();
@@ -889,7 +1137,7 @@ public final class LumaCode {
 
         void applyZoom(int percent) {
             int editorSize = Math.max(8, Math.round(CODE_FONT.getSize2D() * percent / 100f));
-            editor.setFont(CODE_FONT.deriveFont((float)editorSize));
+            editor.setCodeFont(CODE_FONT.deriveFont((float)editorSize));
             lineNumbers.setZoomPercent(percent);
             editor.revalidate();
             editor.repaint();
@@ -899,8 +1147,18 @@ public final class LumaCode {
     private static final class CodeEditor extends JTextPane {
         private final UndoManager undoManager = new UndoManager();
 
+        private static final class CodeDocument extends DefaultStyledDocument {
+            private Font wideFont = JAPANESE_CODE_FONT;
+
+            @Override public Font getFont(AttributeSet attributes) {
+                return attributes.isDefined(SyntaxHighlighter.WIDE_TEXT) ? wideFont : super.getFont(attributes);
+            }
+        }
+
         CodeEditor() {
-            setFont(CODE_FONT);
+            super(new CodeDocument());
+            setCodeFont(CODE_FONT);
+            StyleConstants.setLineSpacing(getStyledDocument().getStyle(StyleContext.DEFAULT_STYLE), .20f);
             setBackground(BG);
             setForeground(TEXT);
             setCaretColor(ACCENT);
@@ -909,7 +1167,6 @@ public final class LumaCode {
             setMargin(new Insets(12, 12, 40, 24));
             putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
             setFocusTraversalKeysEnabled(false);
-            setToolTipText("Ctrl+F 検索  •  Ctrl+H 置換  •  Ctrl+G 指定行へ移動");
             InputMap im = getInputMap();
             ActionMap am = getActionMap();
             im.put(KeyStroke.getKeyStroke(KeyEvent.VK_TAB, 0), "insert-spaces");
@@ -933,6 +1190,15 @@ public final class LumaCode {
                     if (undoManager.canRedo()) undoManager.redo(); else Toolkit.getDefaultToolkit().beep();
                 }
             });
+        }
+
+        private void setCodeFont(Font font) {
+            // Match the actual rounded advance at each zoom level, including fractional DPI.
+            int cellWidth = getFontMetrics(font).charWidth('0');
+            CodeDocument document = (CodeDocument) getStyledDocument();
+            document.wideFont = StyleContext.getDefaultStyleContext()
+                    .getFont(JAPANESE_CODE_FONT.getFamily(), Font.PLAIN, 2 * cellWidth);
+            setFont(font);
         }
 
         void enableUndo() {
@@ -982,8 +1248,8 @@ public final class LumaCode {
         LineNumbers(JTextPane editor) {
             this.editor = editor;
             setFont(font);
-            setForeground(new Color(0x4F6075));
-            setBackground(new Color(0x0D1420));
+            setForeground(new Color(0x93A4BB));
+            setBackground(BG);
             editor.addCaretListener(this);
             editor.getDocument().addDocumentListener(this);
             setBorder(new MatteBorder(0, 0, 0, 1, BORDER));
@@ -997,15 +1263,17 @@ public final class LumaCode {
         @Override public Dimension getPreferredSize() {
             int lines = Math.max(1, editor.getDocument().getDefaultRootElement().getElementCount());
             int digits = Math.max(3, String.valueOf(lines).length());
-            return new Dimension(16 + getFontMetrics(font).charWidth('0') * digits, editor.getHeight());
+            return new Dimension(26 + getFontMetrics(font).charWidth('0') * digits, editor.getHeight());
         }
         @Override protected void paintComponent(Graphics g) {
             g.setColor(getBackground()); g.fillRect(0, 0, getWidth(), getHeight());
             Rectangle clip = g.getClipBounds();
             Element root = editor.getDocument().getDefaultRootElement();
             int caretLine = root.getElementIndex(editor.getCaretPosition());
+            ((Graphics2D) g).setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.setFont(font);
             FontMetrics fm = g.getFontMetrics();
+            int ascent = editor.getFontMetrics(editor.getFont()).getAscent();
             for (int i = 0; i < root.getElementCount(); i++) {
                 try {
                     Rectangle2D r = editor.modelToView2D(root.getElement(i).getStartOffset());
@@ -1014,7 +1282,7 @@ public final class LumaCode {
                     g.setColor(i == caretLine ? ACCENT : getForeground());
                     String n = String.valueOf(i + 1);
                     int x = getWidth() - fm.stringWidth(n) - 9;
-                    int y = (int)r.getY() + fm.getAscent();
+                    int y = (int)r.getY() + ascent;
                     g.drawString(n, x, y);
                 } catch (BadLocationException ignored) {}
             }
@@ -1027,19 +1295,24 @@ public final class LumaCode {
     }
 
     private static final class SyntaxHighlighter {
+        // Mark full-width runs independently of syntax. The document resolves their font at display time.
+        private static final String WIDE_TEXT = "lumacode.wide";
+        private static final Pattern WIDE_RUN = Pattern.compile("[\\p{IsHan}\\p{InHiragana}\\p{InKatakana}\\u3000-\\u303F\\uFF01-\\uFF60\\uFFE0-\\uFFE6]+");
+        private static final AttributeSet WIDE_STYLE = StyleContext.getDefaultStyleContext()
+                .addAttribute(SimpleAttributeSet.EMPTY, WIDE_TEXT, true);
         private static final int MAX_HIGHLIGHT = 2 * 1024 * 1024;
         private static final int FULL_EDIT_HIGHLIGHT = 64 * 1024;
         private static final int EDIT_CONTEXT = 8 * 1024;
         private final DocumentTab tab;
         private final javax.swing.Timer timer;
         private final StyleContext styles = new StyleContext();
-        private final AttributeSet normal = style(TEXT, false, false);
-        private final AttributeSet keyword = style(new Color(0xC792EA), true, false);
-        private final AttributeSet type = style(new Color(0x82AAFF), false, false);
-        private final AttributeSet string = style(new Color(0xC3E88D), false, false);
-        private final AttributeSet number = style(new Color(0xF78C6C), false, false);
-        private final AttributeSet comment = style(new Color(0x596B7E), false, true);
-        private final AttributeSet annotation = style(new Color(0xFFCB6B), false, false);
+        private final AttributeSet normal = style(TEXT);
+        private final AttributeSet keyword = style(new Color(0xC792EA));
+        private final AttributeSet type = style(new Color(0x82AAFF));
+        private final AttributeSet string = style(new Color(0xC3E88D));
+        private final AttributeSet number = style(new Color(0xF78C6C));
+        private final AttributeSet comment = style(new Color(0x8B9CAF));
+        private final AttributeSet annotation = style(new Color(0xFFCB6B));
         private boolean painting;
         private int pendingStart = Integer.MAX_VALUE;
         private int pendingEnd;
@@ -1049,11 +1322,11 @@ public final class LumaCode {
             timer = new javax.swing.Timer(120, e -> rehighlightPending());
             timer.setRepeats(false);
         }
-        private AttributeSet style(Color color, boolean bold, boolean italic) {
+        private AttributeSet style(Color color) {
             SimpleAttributeSet s = new SimpleAttributeSet();
             StyleConstants.setForeground(s, color);
-            StyleConstants.setBold(s, bold);
-            StyleConstants.setItalic(s, italic);
+            // Synthetic bold can widen a monospace glyph at intermediate zoom levels.
+            StyleConstants.setBold(s, false);
             return styles.addAttributes(SimpleAttributeSet.EMPTY, s);
         }
         void schedule(int offset, int length) {
@@ -1104,6 +1377,10 @@ public final class LumaCode {
                 apply(doc, text, CommonPatterns.NUMBER, number, rangeStart);
                 apply(doc, text, patterns.annotation(), annotation, rangeStart);
                 applyLexical(doc, text, patterns.string(), patterns.comment(), rangeStart);
+                Matcher wide = WIDE_RUN.matcher(text);
+                while (wide.find()) {
+                    doc.setCharacterAttributes(rangeStart + wide.start(), wide.end() - wide.start(), WIDE_STYLE, false);
+                }
             } catch (BadLocationException ignored) {
             } finally {
                 painting = false;
@@ -1140,40 +1417,60 @@ public final class LumaCode {
         }
     }
 
-    private static final class SearchBar extends JPanel {
+    private static final class SearchBar extends GlassSurface {
         private final DocumentTab tab;
-        private final JTextField find = new JTextField(20);
-        private final JTextField replace = new JTextField(16);
-        private final JCheckBox matchCase = checkBox("Aa");
-        private final JCheckBox regex = checkBox(".*");
+        private static final class SearchField extends JTextField {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D layer = (Graphics2D)g.create();
+                layer.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                layer.setColor(new Color(0x131E2D));
+                layer.fillRoundRect(0, 0, getWidth(), getHeight(), 16, 16);
+                layer.dispose();
+                super.paintComponent(g);
+            }
+        }
+        private final JTextField find = new SearchField();
+        private final JTextField replace = new SearchField();
+        private final JCheckBox matchCase = checkBox("Aa", "大文字・小文字を区別");
+        private final JCheckBox regex = checkBox(".*", "正規表現で検索");
         private final JLabel count = new JLabel("0 件");
-        private final JPanel replaceGroup = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        private final JPanel controls = new JPanel(new BorderLayout(4, 0));
+        private final JPanel replaceGroup = new JPanel(new BorderLayout(8, 0));
         private final List<Object> highlights = new ArrayList<>();
 
         SearchBar(DocumentTab tab) {
-            super(new BorderLayout(8, 0));
+            super(new BorderLayout(0, 6), SEARCH, 5, 16);
             this.tab = tab;
-            setBackground(PANEL_2);
-            setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, BORDER), new EmptyBorder(7, 10, 7, 10)));
-            find.putClientProperty("JTextField.placeholderText", "検索");
-            replace.putClientProperty("JTextField.placeholderText", "置換後の文字列");
-            JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-            left.setOpaque(false);
-            left.add(find);
-            left.add(button("↑", e -> previous()));
-            left.add(button("↓", e -> next()));
-            left.add(matchCase);
-            left.add(regex);
-            count.setForeground(MUTED);
-            count.setFont(UI_FONT.deriveFont(11f));
-            left.add(count);
-            replaceGroup.setOpaque(false);
-            replaceGroup.add(replace);
-            replaceGroup.add(button("置換", e -> replaceOne()));
-            replaceGroup.add(button("すべて置換", e -> replaceAll()));
-            left.add(replaceGroup);
-            add(left, BorderLayout.CENTER);
-            add(button("×", e -> hideBar()), BorderLayout.EAST);
+            setBorder(new EmptyBorder(14, 22, 14, 16));
+            JPanel searchRow = new JPanel(new BorderLayout(8, 0));
+            initRow(searchRow, "検索", find);
+            initRow(replaceGroup, "置換", replace);
+
+            JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+            actions.setOpaque(false);
+            actions.add(MainWindow.toolButton(Glyph.UP, "", "前の一致へ", e -> previous()));
+            actions.add(MainWindow.toolButton(Glyph.DOWN, "", "次の一致へ (Enter)", e -> next()));
+            actions.add(matchCase);
+            actions.add(regex);
+            count.setForeground(TEXT);
+            count.setFont(SMALL_FONT);
+
+            controls.setOpaque(false);
+            controls.add(actions, BorderLayout.WEST);
+            controls.add(count, BorderLayout.CENTER);
+            controls.add(MainWindow.toolButton(Glyph.CLOSE, "", "検索バーを閉じる (Esc)", e -> hideBar()), BorderLayout.EAST);
+            searchRow.add(controls, BorderLayout.EAST);
+
+            JPanel replacements = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+            replacements.setOpaque(false);
+            replacements.add(button("置換", "選択中の一致を置換", e -> replaceOne()));
+            replacements.add(button("すべて置換", "すべての一致を置換", e -> replaceAll()));
+            Dimension actionSize = new Dimension(246, 34);
+            controls.setPreferredSize(actionSize);
+            replacements.setPreferredSize(actionSize);
+            replaceGroup.add(replacements, BorderLayout.EAST);
+            add(searchRow, BorderLayout.NORTH);
+            add(replaceGroup, BorderLayout.CENTER);
             find.getDocument().addDocumentListener(new DocumentListener() {
                 private void changed() { highlightMatches(); }
                 @Override public void insertUpdate(DocumentEvent e) { changed(); }
@@ -1183,16 +1480,73 @@ public final class LumaCode {
             matchCase.addActionListener(e -> highlightMatches());
             regex.addActionListener(e -> highlightMatches());
             find.addActionListener(e -> next());
-            MainWindow.bind(find, "ESCAPE", "hide", this::hideBar);
-            MainWindow.bind(replace, "ESCAPE", "hide", this::hideBar);
+            MainWindow.bind(this, "ESCAPE", "hide", this::hideBar);
         }
-        private static JCheckBox checkBox(String text) {
+
+        private static void initRow(JPanel row, String label, JTextField field) {
+            row.setOpaque(false);
+            JLabel caption = new JLabel(label);
+            caption.setLabelFor(field);
+            row.add(caption, BorderLayout.WEST);
+            row.add(field, BorderLayout.CENTER);
+            field.getInputMap().put(KeyStroke.getKeyStroke("control H"), "none");
+            field.setOpaque(false);
+            field.setSelectionColor(new Color(0x284B63));
+            field.setSelectedTextColor(Color.WHITE);
+            field.setBorder(fieldBorder(RIM));
+            field.addFocusListener(new FocusAdapter() {
+                @Override public void focusGained(FocusEvent e) { field.setBorder(fieldBorder(ACCENT)); }
+                @Override public void focusLost(FocusEvent e) { field.setBorder(fieldBorder(RIM)); }
+            });
+        }
+
+        private static Border fieldBorder(Color color) {
+            return new AbstractBorder() {
+                @Override public Insets getBorderInsets(Component c, Insets insets) {
+                    insets.set(6, 10, 6, 10);
+                    return insets;
+                }
+                @Override public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
+                    Graphics2D layer = (Graphics2D)g.create();
+                    layer.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    layer.setColor(color);
+                    layer.drawRoundRect(x, y, w - 1, h - 1, 16, 16);
+                    layer.dispose();
+                }
+            };
+        }
+        private static JCheckBox checkBox(String text, String description) {
             JCheckBox box = new JCheckBox(text);
-            box.setOpaque(false); box.setForeground(MUTED); box.setFont(UI_FONT.deriveFont(11f)); box.setFocusable(false);
+            box.setUI(new javax.swing.plaf.basic.BasicToggleButtonUI());
+            box.setBorder(new AbstractBorder() {
+                @Override public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
+                    if (!c.hasFocus()) return;
+                    g.setColor(ACCENT);
+                    g.drawRect(x, y, w - 1, h - 1);
+                }
+            });
+            box.setHorizontalAlignment(SwingConstants.CENTER);
+            box.setPreferredSize(new Dimension(32, 28));
+            box.setRolloverEnabled(true);
+            box.setFocusPainted(false);
+            box.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            box.getModel().addChangeListener(e -> {
+                ButtonModel model = box.getModel();
+                box.setForeground(model.isSelected() ? ACCENT : TEXT);
+                box.setOpaque(model.isSelected() || model.isRollover());
+                box.setBackground(model.isSelected() ? new Color(0x224441) : RIM);
+            });
+            box.setOpaque(false);
+            box.setForeground(TEXT);
+            box.setFont(UI_FONT);
+            box.setToolTipText(description);
+            box.getAccessibleContext().setAccessibleName(description);
             return box;
         }
-        private JButton button(String text, ActionListener action) {
-            JButton b = new JButton(text); b.setMargin(new Insets(4, 8, 4, 8)); b.addActionListener(action); return b;
+        private JButton button(String text, String description, ActionListener action) {
+            JButton b = new GlassButton(text, description, false);
+            b.addActionListener(action);
+            return b;
         }
         void openBar(boolean replacing) {
             setVisible(true);
@@ -1212,18 +1566,45 @@ public final class LumaCode {
             if (query.isEmpty()) return null;
             String source = regex.isSelected() ? query : Pattern.quote(query);
             try { return Pattern.compile(source, matchCase.isSelected() ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE); }
-            catch (PatternSyntaxException e) { count.setText("正規表現が正しくありません"); return null; }
+            catch (PatternSyntaxException e) { showError("正規表現が正しくありません"); return null; }
         }
+        // Swing selection offsets use one character per newline, including in CRLF files.
+        private String documentText() {
+            Document document = tab.editor.getDocument();
+            try { return document.getText(0, document.getLength()); }
+            catch (BadLocationException e) { throw new IllegalStateException(e); }
+        }
+
         private List<int[]> matches() {
             Pattern p = pattern();
             List<int[]> out = new ArrayList<>();
-            if (p == null) return out;
-            Matcher m = p.matcher(tab.editor.getText());
+            if (p == null) {
+                if (find.getText().isEmpty()) showCount(0);
+                return out;
+            }
+            Matcher m = p.matcher(documentText());
             while (m.find() && out.size() < 10000) {
                 if (m.start() != m.end()) out.add(new int[]{m.start(), m.end()});
             }
+            showCount(out.size());
             return out;
         }
+        private void showCount(int total) {
+            if (count.getParent() != controls) {
+                controls.add(count, BorderLayout.CENTER);
+                count.setForeground(TEXT);
+                revalidate();
+            }
+            count.setText(total + " 件");
+        }
+
+        private void showError(String message) {
+            add(count, BorderLayout.SOUTH);
+            count.setForeground(new Color(0xFFB59F));
+            count.setText(message);
+            revalidate();
+        }
+
         private void highlightMatches() {
             clearHighlights();
             List<int[]> all = matches();
@@ -1232,7 +1613,6 @@ public final class LumaCode {
                 try { highlights.add(h.addHighlight(m[0], m[1], new DefaultHighlighter.DefaultHighlightPainter(new Color(0x32495C)))); }
                 catch (BadLocationException ignored) {}
             }
-            count.setText(all.size() + " 件");
         }
         private void clearHighlights() {
             Highlighter h = tab.editor.getHighlighter(); for (Object tag : highlights) h.removeHighlight(tag); highlights.clear();
@@ -1254,17 +1634,17 @@ public final class LumaCode {
             try {
                 String value = regex.isSelected() ? p.matcher(selected).replaceFirst(replace.getText()) : replace.getText();
                 tab.editor.replaceSelection(value); next(); highlightMatches();
-            } catch (IllegalArgumentException e) { count.setText("置換文字列が正しくありません"); }
+            } catch (IllegalArgumentException e) { showError("置換文字列が正しくありません"); }
         }
         private void replaceAll() {
             Pattern p = pattern(); if (p == null) return;
-            String text = tab.editor.getText();
+            String text = documentText();
             try {
                 String value = p.matcher(text).replaceAll(regex.isSelected() ? replace.getText() : Matcher.quoteReplacement(replace.getText()));
                 tab.editor.select(0, tab.editor.getDocument().getLength());
                 tab.editor.replaceSelection(value);
                 highlightMatches();
-            } catch (IllegalArgumentException e) { count.setText("置換文字列が正しくありません"); }
+            } catch (IllegalArgumentException e) { showError("置換文字列が正しくありません"); }
         }
     }
 
@@ -1272,21 +1652,58 @@ public final class LumaCode {
         private final DocumentTab doc;
         private final JLabel label = new JLabel();
         TabHeader(DocumentTab doc) {
-            super(new FlowLayout(FlowLayout.LEFT, 5, 0)); this.doc = doc; setOpaque(false);
-            label.setFont(UI_FONT); add(label);
-            JButton close = new JButton("×");
-            close.setBorder(new EmptyBorder(1, 5, 1, 5)); close.setContentAreaFilled(false); close.setForeground(MUTED);
-            close.addActionListener(e -> doc.owner.closeDocument(doc)); add(close); refresh();
+            super(new BorderLayout(12, 0));
+            this.doc = doc;
+            setOpaque(false);
+            label.setFont(LABEL_FONT);
+            label.setIcon(Glyph.FILE);
+            label.setIconTextGap(8);
+            add(label, BorderLayout.CENTER);
+            JButton close = MainWindow.toolButton(Glyph.CLOSE, "", "タブを閉じる (Ctrl+W)", e -> doc.owner.closeDocument(doc));
+            close.setPreferredSize(new Dimension(24, 24));
+            close.setForeground(MUTED);
+            add(close, BorderLayout.EAST);
+            refresh();
         }
-        void refresh() { label.setText((doc.dirty ? "●  " : "") + doc.displayName); label.setForeground(doc.dirty ? ACCENT : TEXT); }
+
+        @Override public Dimension getPreferredSize() {
+            Dimension size = super.getPreferredSize();
+            JTabbedPane tabs = doc.owner.tabs;
+            int columns = Math.min(3, Math.max(1, tabs.getTabCount()));
+            int available = tabs.getWidth() / columns - 24;
+            size.width = Math.max(112, Math.min(size.width, Math.min(280, available)));
+            return size;
+        }
+
+        void updateSelection() {
+            label.setForeground(doc.owner.current() == doc ? Color.WHITE : MUTED);
+        }
+
+        void refresh() {
+            String tip = doc.file == null ? doc.displayName : doc.file.toString();
+            label.setToolTipText(tip);
+            int index = doc.owner.tabs.indexOfComponent(doc);
+            if (index >= 0) doc.owner.tabs.setToolTipTextAt(index, tip);
+            label.setText(doc.displayName);
+            label.setIcon(doc.dirty ? Glyph.DIRTY : Glyph.FILE);
+            updateSelection();
+        }
     }
 
     private static final class FileNode extends DefaultMutableTreeNode {
         final Path path;
         boolean loaded;
-        FileNode(Path path) { super(path); this.path = path; if (Files.isDirectory(path)) add(new DefaultMutableTreeNode("loading")); }
+        final boolean folder;
+        FileNode(Path path) {
+            super(path);
+            this.path = path;
+            folder = Files.isDirectory(path);
+            if (folder) add(new DefaultMutableTreeNode("loading"));
+        }
         void load() {
-            if (loaded || !Files.isDirectory(path)) return; loaded = true; removeAllChildren();
+            if (loaded || !folder) return;
+            loaded = true;
+            removeAllChildren();
             try (var stream = Files.list(path)) {
                 stream.filter(p -> !p.getFileName().toString().startsWith("."))
                         .sorted(Comparator.<Path, Boolean>comparing(p -> !Files.isDirectory(p)).thenComparing(p -> p.getFileName().toString().toLowerCase()))
@@ -1296,13 +1713,20 @@ public final class LumaCode {
         @Override public String toString() { Path name = path.getFileName(); return name == null ? path.toString() : name.toString(); }
     }
 
-    private static final class ExplorerRenderer extends DefaultTreeCellRenderer {
-        @Override public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean focus) {
-            JLabel c = (JLabel)super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, focus);
-            c.setFont(UI_FONT.deriveFont(12f)); c.setBorder(new EmptyBorder(2, 4, 2, 2));
-            c.setIcon(null); c.setText(((FileNode)value).toString());
-            if (!selected) { c.setBackground(PANEL); c.setForeground(Files.isDirectory(((FileNode)value).path) ? ACCENT_BLUE : TEXT); }
-            return c;
+    private static final class ExplorerRenderer extends JLabel implements TreeCellRenderer {
+        ExplorerRenderer() {
+            setFont(LABEL_FONT);
+            setBorder(new EmptyBorder(2, 2, 2, 3));
+            setIconTextGap(8);
+        }
+
+        @Override public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected,
+                                                                  boolean expanded, boolean leaf, int row, boolean focus) {
+            boolean folder = value instanceof FileNode node && node.folder;
+            setText(value.toString());
+            setIcon(folder ? Glyph.FOLDER : Glyph.FILE);
+            setForeground(selected ? Color.WHITE : folder ? ACCENT_BLUE : TEXT);
+            return this;
         }
     }
 

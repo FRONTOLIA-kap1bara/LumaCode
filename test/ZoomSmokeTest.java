@@ -17,7 +17,7 @@ public final class ZoomSmokeTest {
                 window = (JFrame)constructor.newInstance();
                 invoke(windowType, window, "newDocument");
 
-                JLabel label = (JLabel)get(windowType, window, "zoomLabel");
+                JButton label = (JButton)get(windowType, window, "zoomReset");
                 require(label.getText().equals("100%"), "Default zoom is not 100%");
                 JTabbedPane tabs = (JTabbedPane)get(windowType, window, "tabs");
                 Object tab = tabs.getSelectedComponent();
@@ -38,7 +38,7 @@ public final class ZoomSmokeTest {
                 require(label.getText().equals("200%"), "Maximum zoom was not clamped to 200%");
                 invoke(windowType, window, "setZoom", int.class, -1);
                 require(label.getText().equals("50%"), "Minimum zoom was not clamped to 50%");
-                invoke(windowType, window, "resetZoom");
+                label.doClick(0);
                 require(label.getText().equals("100%") && editor.getFont().getSize() == 14,
                         "Ctrl+0 reset behavior did not restore 100%");
 
